@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/WhoCanCall.Benchmarks/WhoCanCall.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/SampleApi/SampleApi.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/WhoCanCall/WhoCanCall.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WhoCanCall.Conformance/WhoCanCall.Conformance.csproj" />
+    <Project Path="tests/WhoCanCall.Tests/WhoCanCall.Tests.csproj" />
+  </Folder>
+</Solution>
