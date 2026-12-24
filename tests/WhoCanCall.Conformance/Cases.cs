@@ -277,6 +277,9 @@ internal static class Cases
         {
             Services = services => services.AddSingleton<IAuthorizationPolicyProvider, ThrowingPolicyProvider>(),
         },
+        Invalid("E7", "missing scheme Typo", new AuthorizeAttribute { AuthenticationSchemes = "Typo" }),
+        Invalid("E8", "missing scheme Typo", new AllowAnonymousAttribute(),
+            new AuthorizeAttribute { AuthenticationSchemes = "Test,Typo" }),
         Invalid("L7", "no default authentication scheme", new AuthorizeAttribute()) with
         {
             Services = services => services.Configure<AuthenticationOptions>(options => options.DefaultScheme = null),

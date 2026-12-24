@@ -59,12 +59,33 @@ internal sealed class AccessEvaluator
             return AllUnknown(profiles, [error]);
         }
 
+        // Also before [AllowAnonymous]: the middleware signs the user in first, and an unknown scheme throws.
+        var missingSchemes = await FindMissingSchemesAsync(policy);
+        if (missingSchemes.Count > 0)
+        {
+            return AllUnknown(profiles, missingSchemes);
+        }
+
         if (policy is null || endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
         {
             return AllAllowedUnless(profiles, filters);
         }
 
         return await EvaluatePolicyAsync(policy, profiles, filters);
+    }
+
+    private async Task<IReadOnlyList<string>> FindMissingSchemesAsync(AuthorizationPolicy? policy)
+    {
+        var missing = new List<string>();
+        foreach (var scheme in policy?.AuthenticationSchemes ?? [])
+        {
+            if (_schemeProvider is null || await _schemeProvider.GetSchemeAsync(scheme) is null)
+            {
+                missing.Add($"missing scheme {scheme}");
+            }
+        }
+
+        return missing;
     }
 
     private async Task<Evaluation> EvaluatePolicyAsync(

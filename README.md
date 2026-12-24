@@ -87,7 +87,7 @@ Use both tests. The first one shows every change. The second one finds endpoints
 | A scheme other than the default one | Signed-in profiles |
 | Your own `IAuthorizationHandler` for a built-in requirement | Results that depend on that requirement |
 | Your own `IAuthorizationHandler` for every requirement, or a replaced authorization service | Every endpoint with a policy |
-| Broken configuration, e.g. a typo in a policy name | All |
+| Broken configuration, e.g. a typo in the name of a policy or a scheme | All |
 
 Known requirements are: signed-in user, role, claim and user name.
 
