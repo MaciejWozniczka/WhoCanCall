@@ -42,7 +42,7 @@ internal static partial class MatrixDiff
         var oldValues = GetValues(profiles, oldProfiles, oldRow);
         var newValues = GetValues(profiles, newProfiles, newRow);
         var lines = oldValues.Keys.Union(newValues.Keys)
-            .Select(name => (Name: name, Old: oldValues.GetValueOrDefault(name), New: newValues.GetValueOrDefault(name)))
+            .Select(key => (key.Name, Old: oldValues.GetValueOrDefault(key), New: newValues.GetValueOrDefault(key)))
             .Where(line => line.Old != line.New)
             .ToList();
         if (lines.Count == 0)
@@ -61,7 +61,8 @@ internal static partial class MatrixDiff
             $"  {$"{line.Name}:".PadRight(width)} {(suffix.Length > 0 ? line.Old ?? line.New : $"{line.Old} -> {line.New}")}\n"));
     }
 
-    private static Dictionary<string, string> GetValues(
+    /// <summary>A profile can have the same name as a note, so the key says which of them it is.</summary>
+    private static Dictionary<(string Name, bool IsProfile), string> GetValues(
         IEnumerable<string> profiles, IReadOnlyList<string> columns, TextRow? row)
     {
         if (row is null)
@@ -69,10 +70,10 @@ internal static partial class MatrixDiff
             return [];
         }
 
-        var values = profiles.ToDictionary(profile => profile, profile => row.Cells[columns.ToList().IndexOf(profile)]);
+        var values = profiles.ToDictionary(profile => (profile, true), profile => row.Cells[columns.ToList().IndexOf(profile)]);
         var unknown = UnknownNote().Match(row.Note);
-        values["Decision"] = row.Note.StartsWith("(no decision)", StringComparison.Ordinal) ? "no decision" : "yes";
-        values["Unknown"] = unknown.Success ? unknown.Groups[1].Value : "nothing";
+        values[("Decision", false)] = row.Note.StartsWith("(no decision)", StringComparison.Ordinal) ? "no decision" : "yes";
+        values[("Unknown", false)] = unknown.Success ? unknown.Groups[1].Value : "nothing";
         return values;
     }
 

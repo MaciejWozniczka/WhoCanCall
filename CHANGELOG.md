@@ -17,6 +17,8 @@ Changes that alter the text of the matrix are marked with **Matrix format**. Aft
 ### Fixed
 
 - On .NET 11, endpoints with `.ShortCircuit()` showed `401` or `403` although nothing protects them. The conformance tests now run on .NET 8, 9, 10 and 11.
+- The description of changes left out a profile named `Decision` or `Unknown`. The test failed as it should, but did not say why.
+- A line break in a policy name or a display name could add a line to the matrix that looked like another endpoint.
 
 ### Changed
 

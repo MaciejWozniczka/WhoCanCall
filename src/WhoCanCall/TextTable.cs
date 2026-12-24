@@ -38,7 +38,7 @@ internal sealed partial class TextTable
         var visible = matrix.Rows.Where(row => !collapsed.Contains(row)).ToList();
         var methodWidth = visible.Select(row => row.Method.Length).DefaultIfEmpty(0).Max();
         var rows = visible
-            .Select(row => new TextRow($"{row.Method.PadRight(methodWidth)} {row.Label}", ToCells(row), ToNote(row)))
+            .Select(row => new TextRow(ToLine($"{row.Method.PadRight(methodWidth)} {row.Label}"), ToCells(row), ToNote(row)))
             .ToList();
 
         if (collapsed.FirstOrDefault() is { } file)
@@ -117,8 +117,11 @@ internal sealed partial class TextTable
         var unknown = row.UnknownReasons.Count > 0
             ? $"(unknown: {string.Join(", ", row.UnknownReasons)})"
             : string.Empty;
-        return $"{decision} {unknown}".Trim();
+        return ToLine($"{decision} {unknown}".Trim());
     }
+
+    /// <summary>Names come from the application. With a line break in one, a row could look like another endpoint.</summary>
+    private static string ToLine(string text) => text.ReplaceLineEndings(" ");
 
     [GeneratedRegex(@"\S+(?: \S+)*")]
     private static partial Regex HeaderName();

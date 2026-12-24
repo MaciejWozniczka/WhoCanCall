@@ -108,6 +108,26 @@ public sealed class TextTests
         Assert.Equal(expected, MatrixDiff.Describe(approved, TextTable.From(CreateMatrix(CreateRow("GET", "/", "OK OK")))));
 
     [Fact]
+    public void Diff_shows_changes_of_a_profile_named_like_a_note()
+    {
+        static AccessMatrixResult Create(string results) => new(
+            [AccessProfile.Anonymous(), new AccessProfile("Decision", true, [])], [CreateRow("GET", "/", results)]);
+
+        Assert.Contains("  Decision: 403 -> OK\n", MatrixDiff.Describe(
+            Create("401 403").ToText(), TextTable.From(Create("401 OK"))));
+    }
+
+    [Fact]
+    public void Application_text_cannot_add_a_row()
+    {
+        var text = CreateMatrix(
+            CreateRow("GET", "/a\nGET /b", "OK OK", AccessDecision.Explicit),
+            CreateRow("GET", "/c", "401 ?", AccessDecision.Explicit, "missing policy x\r\nGET /d")).ToText();
+
+        Assert.Equal(3, text.TrimEnd('\n').Split('\n').Length);
+    }
+
+    [Fact]
     public void Markdown_report_is_a_table()
     {
         var report = CreateMatrix(

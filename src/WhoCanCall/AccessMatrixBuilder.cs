@@ -240,7 +240,7 @@ public sealed class AccessMatrixBuilder
     private bool IsExcluded(RouteEndpoint endpoint) => _exclusions.Any(isExcluded => isExcluded(endpoint));
 
     private string GetLabel(RouteEndpoint endpoint) =>
-        _getCustomLabel(endpoint)?.ReplaceLineEndings(" ") ?? EndpointReader.GetLabel(endpoint);
+        _getCustomLabel(endpoint) ?? EndpointReader.GetLabel(endpoint);
 
     private async Task<AccessMatrixResult> BuildAsync(IReadOnlyList<AccessProfile> profiles)
     {
