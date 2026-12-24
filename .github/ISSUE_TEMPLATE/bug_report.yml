@@ -1,0 +1,46 @@
+name: Bug report
+description: The matrix is wrong or the library fails
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Does the matrix show `OK`, `401` or `403`, but the application behaves differently?** Report it [privately](https://github.com/MaciejWozniczka/WhoCanCall/security/advisories/new), unless it is a [known limitation](https://github.com/MaciejWozniczka/WhoCanCall#what-it-cannot-see).
+
+        Do not paste real tokens, passwords or user data.
+  - type: input
+    id: version
+    attributes:
+      label: WhoCanCall version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: dotnet
+    attributes:
+      label: .NET version and operating system
+      placeholder: .NET 10.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Endpoint and authorization configuration
+      description: The endpoint with its attributes, the policies, and any custom handlers or filters.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: The row from the matrix or the error message.
+      render: text
+    validations:
+      required: true
