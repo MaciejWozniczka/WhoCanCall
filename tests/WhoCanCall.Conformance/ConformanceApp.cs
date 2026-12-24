@@ -50,6 +50,7 @@ public sealed class ConformanceApp : IAsyncDisposable
             builder.Profile("Extra", testCase.ExtraProfile);
         }
 
+        testCase.Evaluate?.Invoke(builder);
         return new ConformanceApp(host, await builder.BuildAsync());
     }
 
@@ -62,7 +63,10 @@ public sealed class ConformanceApp : IAsyncDisposable
         using var request = new HttpRequestMessage(HttpMethod.Get, Row.Label);
         if (profile.IsAuthenticated)
         {
-            request.Headers.Add(TestAuthHandler.HeaderFor(TestAuthHandler.Main), TestAuthHandler.Serialize(profile.Claims));
+            foreach (var scheme in profile.Schemes.DefaultIfEmpty(TestAuthHandler.Main))
+            {
+                request.Headers.Add(TestAuthHandler.HeaderFor(scheme), TestAuthHandler.Serialize(profile.Claims));
+            }
         }
 
         if (header is var (name, value))

@@ -18,12 +18,27 @@ internal static class MvcFilterReader
             .Select(descriptor => descriptor.Scope),
     ];
 
-    /// <summary>The names of filters that may reject the user after the middleware let the request through.</summary>
+    /// <summary>The framework's own filters with a readable policy. A subclass can do anything.</summary>
+    public static IReadOnlyList<AuthorizeFilter> GetAuthorizeFilters(Endpoint endpoint) =>
+    [
+        .. GetFilters(endpoint)
+            .Select(descriptor => descriptor.Filter)
+            .Where(filter => filter.GetType() == typeof(AuthorizeFilter))
+            .Cast<AuthorizeFilter>(),
+    ];
+
+    /// <summary>Whether MVC skips every <see cref="AuthorizeFilter"/>, even when the middleware does not.</summary>
+    public static bool AllowsAnonymous(Endpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+        || GetFilters(endpoint).Any(descriptor => descriptor.Filter is IAllowAnonymousFilter);
+
+    /// <summary>The names of filters that may reject the user and whose logic is not readable.</summary>
     public static IReadOnlyList<string> FindUnknownFilters(Endpoint endpoint)
     {
-        var allowAnonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+        var allowAnonymous = AllowsAnonymous(endpoint);
 
         return GetFilters(endpoint)
+            .Where(descriptor => descriptor.Filter.GetType() != typeof(AuthorizeFilter))
             .Select(descriptor => GetFilterType(descriptor.Filter))
             .Where(type => MayRejectUser(type, allowAnonymous))
             .Select(type => type.Name)
@@ -42,7 +57,7 @@ internal static class MvcFilterReader
 
     private static bool MayRejectUser(Type type, bool allowAnonymous)
     {
-        // Only the framework's own filter is sure to respect [AllowAnonymous]; a subclass can override it.
+        // Created by TypeFilter or ServiceFilter, so its policy is not readable, but it respects [AllowAnonymous].
         if (type == typeof(AuthorizeFilter))
         {
             return !allowAnonymous;

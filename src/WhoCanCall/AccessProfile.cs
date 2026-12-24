@@ -5,7 +5,8 @@ namespace WhoCanCall;
 /// <summary>A kind of caller. Each profile is one column of the matrix.</summary>
 public sealed class AccessProfile
 {
-    internal AccessProfile(string name, bool isAuthenticated, IEnumerable<Claim> claims)
+    internal AccessProfile(
+        string name, bool isAuthenticated, IEnumerable<Claim> claims, IEnumerable<string>? schemes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (name != name.Trim() || name.Contains("  ") || name.Any(char.IsControl))
@@ -16,10 +17,14 @@ public sealed class AccessProfile
         Name = name;
         IsAuthenticated = isAuthenticated;
         Claims = [.. claims];
-        User = new ClaimsPrincipal(isAuthenticated
-            ? new ClaimsIdentity(Claims, authenticationType: "WhoCanCall")
-            : new ClaimsIdentity());
+        Schemes = [.. schemes ?? []];
+        User = isAuthenticated
+            ? new ClaimsPrincipal(new ClaimsIdentity(Claims, authenticationType: "WhoCanCall"))
+            : AnonymousUser;
     }
+
+    /// <summary>What a policy sees when nobody is signed in with its schemes.</summary>
+    internal static ClaimsPrincipal AnonymousUser { get; } = new(new ClaimsIdentity());
 
     /// <summary>The column name.</summary>
     public string Name { get; }
@@ -29,6 +34,12 @@ public sealed class AccessProfile
 
     /// <summary>The claims of the caller, including roles and the user name.</summary>
     public IReadOnlyList<Claim> Claims { get; }
+
+    /// <summary>
+    /// The authentication schemes that see this caller. Empty when the test did not name any: the default scheme
+    /// sees the caller, and nothing is known about the others.
+    /// </summary>
+    public IReadOnlyList<string> Schemes { get; }
 
     /// <summary>The user as the application sees it, after any <c>IClaimsTransformation</c>.</summary>
     internal ClaimsPrincipal User { get; }

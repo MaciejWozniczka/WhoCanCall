@@ -1,11 +1,13 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace WhoCanCall.Conformance;
@@ -180,29 +182,16 @@ internal static class Cases
         },
 
         // 5.5 MVC filters
-        new("G1", Unknown)
-        {
-            Controller = typeof(PlainController),
-            Services = Filter(new AuthorizeFilter()),
-            Actual = SignedIn,
-            Reasons = "AuthorizeFilter",
-            Conservative = "v0.1 does not evaluate AuthorizeFilter.",
-        },
-        new("G2", UnknownSignedIn)
+        new("G1", SignedIn) { Controller = typeof(PlainController), Services = Filter(new AuthorizeFilter()) },
+        new("G2", AdminRole)
         {
             Controller = typeof(AuthorizedController),
             Services = Filter(new AuthorizeFilter("AdminOnly")),
-            Actual = AdminRole,
-            Reasons = "AuthorizeFilter",
-            Conservative = "v0.1 does not evaluate AuthorizeFilter.",
         },
-        new("G3", "401 403 ? 403 ?")
+        new("G3", BothRoles)
         {
             Controller = typeof(UserRoleController),
             Services = Filter(new AuthorizeFilter("AdminOnly")),
-            Actual = BothRoles,
-            Reasons = "AuthorizeFilter",
-            Conservative = "v0.1 does not evaluate AuthorizeFilter.",
         },
         new("G4", Open)
         {
@@ -248,6 +237,73 @@ internal static class Cases
                 Filter(new AutoValidateAntiforgeryTokenAttribute())(services);
             },
         },
+        new("G11", BothRoles)
+        {
+            Controller = typeof(PlainController),
+            Services = Filter(new AuthorizeFilter("AdminOnly"), new AuthorizeFilter([Roles("User")])),
+        },
+        new("G12", Unknown) // The filter builds its policy before it looks at [AllowAnonymous].
+        {
+            Controller = typeof(AnonymousActionController),
+            Services = Filter(new AuthorizeFilter("typo")),
+            Actual = Broken,
+            Reasons = "invalid policy: InvalidOperationException",
+            Conservative = "Every request fails, so there is no authorization result.",
+        },
+        new("G13", UserRole)
+        {
+            Controller = typeof(UserRoleController),
+            Services = Filter(new AuthorizeFilter("AdminOnly"), new AllowAnonymousFilter()),
+        },
+        new("G14", UnknownSignedIn)
+        {
+            Controller = typeof(PlainController),
+            Services = Filter(new AuthorizeFilter(Policy(
+                policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireRole("Admin")))),
+            Actual = "401 401 401 401 401",
+            Witness = Open,
+            WitnessHeader = SignedInWithAlt,
+            Reasons = "scheme Alt",
+        },
+        new("G15", Unknown)
+        {
+            Controller = typeof(PlainController),
+            Map = app => app.MapControllers().ShortCircuit(),
+            Services = Filter(new AuthorizeFilter()),
+            Actual = "401 401 401 401 401",
+            Reasons = "AuthorizeFilter",
+            Conservative = "The result depends on whether UseAuthentication runs before UseRouting.",
+        },
+        new("G16", Unknown)
+        {
+            Controller = typeof(PlainController),
+            Services = services =>
+            {
+                Filter(new AuthorizeFilter())(services);
+                Fallback(Policy(policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireAssertion(_ => true)))(services);
+            },
+            Evaluate = matrix => matrix.EvaluateAssertions(),
+            Actual = "401 401 401 401 401",
+            Reasons = "AuthorizeFilter, scheme Alt",
+            Conservative = "The filter takes the user from the fallback policy, which has another scheme.",
+        },
+        new("G17", Unknown)
+        {
+            Controller = typeof(PlainController),
+            Services = Filter(new AuthorizeFilter(Policy(policy => policy.RequireAssertion(UserCode.HasFlag)))),
+            Evaluate = matrix => matrix.EvaluateAssertions(),
+            Actual = Nobody,
+            Reasons = "RequireAssertion",
+            Conservative = "Handlers called by a filter receive another resource, so the library does not run them.",
+        },
+        new("G18", Unknown)
+        {
+            Controller = typeof(PlainController),
+            Services = Filter(new DerivedAuthorizeFilter()),
+            Actual = SignedIn,
+            Reasons = "DerivedAuthorizeFilter",
+            Conservative = "A subclass can do anything.",
+        },
 
         // 5.6 Authentication schemes. The profiles sign in with the default scheme, "Test".
         WithScheme("S1", "401 401 401 401 401", Open, Policy(
@@ -263,6 +319,105 @@ internal static class Cases
         },
         Minimal("S5", AdminRole, Policy(
             policy => policy.AddAuthenticationSchemes(TestAuthHandler.Main).RequireRole("Admin"))),
+        SignedInWith("S6", "401 ? ? ? ? OK", "401 401 401 401 401 OK", profile => profile.WithScheme(TestAuthHandler.Alt),
+            Policy(policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireRole("Admin"))),
+        SignedInWith("S7", "401 ? ? ? ? 401", "401 401 401 401 401 401", profile => profile.WithScheme(TestAuthHandler.Main),
+            Policy(policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireRole("Admin"))),
+        SignedInWith("S8", $"{AdminRole} 401", null, profile => profile.WithScheme(TestAuthHandler.Alt), Roles("Admin")),
+        SignedInWith("S9", "401 ? ? ? ? OK", $"{AdminRole} OK", profile => profile.WithScheme(TestAuthHandler.Alt),
+            Policy(policy => policy
+                .AddAuthenticationSchemes(TestAuthHandler.Main, TestAuthHandler.Alt).RequireRole("Admin"))),
+        SignedInWith("S10", $"{AdminRole} OK", null,
+            profile => profile.WithScheme(TestAuthHandler.Main).WithScheme(TestAuthHandler.Alt), Roles("Admin")),
+        SignedInWith("S11", "401 ? ? ? ? ?", "401 401 401 401 401 OK", profile => profile.WithScheme(TestAuthHandler.Alt),
+            Policy(policy => policy.AddAuthenticationSchemes("Smart").RequireRole("Admin"))) with
+        {
+            Services = services => services.AddAuthentication()
+                .AddPolicyScheme("Smart", null, options => options.ForwardDefaultSelector = _ => TestAuthHandler.Alt),
+            Reasons = "scheme Smart",
+        },
+        SignedInWith("S12", "OK ? ? ? ? OK", "OK OK OK OK OK OK", profile => profile.WithScheme(TestAuthHandler.Main),
+            Policy(policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt)
+                .RequireAssertion(context => context.User.Identity?.IsAuthenticated != true))) with
+        {
+            Evaluate = matrix => matrix.EvaluateAssertions(),
+        },
+
+        // Requirements that the test declares as depending only on the user
+        Permission<PermissionHandler>("V1", AdminRole),
+        Permission<CurrentUserHandler>("V2", AdminRole),
+        Permission<EndpointNameHandler>("V3", UserRole, new EndpointNameMetadata("User")),
+        Permission<PermissionHandler>("V4", BothRoles, Roles("User")),
+        Permission<PermissionHandler>("V5", $"{AdminRole} 403") with
+        {
+            ExtraProfile = profile => profile.WithRole("Admin").WithClaim("blocked", "yes"),
+            Services = Handlers<PermissionHandler, BlockedUserHandler>(),
+        },
+        Permission<PermissionHandler>("V6", AdminRole) with
+        {
+            Evaluate = matrix => matrix.EvaluateRequirement<IUserRequirement>(),
+        },
+        Minimal("V7", Nobody, Policy(policy => policy.AddRequirements(new OrphanRequirement()))) with
+        {
+            Evaluate = matrix => matrix.EvaluateRequirement<OrphanRequirement>(),
+        },
+        Minimal("V8", $"{AdminRole} OK", Roles("Admin")) with
+        {
+            ExtraProfile = profile => profile.WithClaim("super", "yes"),
+            Services = Handler<SuperAdminRoleHandler>(),
+            Evaluate = matrix => matrix.EvaluateRequirement<RolesAuthorizationRequirement>(),
+        },
+        Permission<CarefulFlagHandler>("V9", Unknown) with
+        {
+            Actual = Nobody,
+            Witness = Open,
+            Reasons = "CarefulFlagHandler reads the request",
+        },
+        Permission<ConstructorFlagHandler>("V10", Unknown) with
+        {
+            Actual = Nobody,
+            Witness = Open,
+            Reasons = "a handler's constructor reads the request",
+        },
+        Permission<RouteHandler>("V11", Unknown) with
+        {
+            Actual = Open,
+            Reasons = "RouteHandler reads the request",
+            Conservative = "Route values differ between requests.",
+        },
+        Permission<ThrowingHandler>("V12", Unknown) with
+        {
+            Actual = Broken,
+            Reasons = "ThrowingHandler throws TimeoutException",
+            Conservative = "Every request fails, so there is no authorization result.",
+        },
+        Permission<PermissionHandler>("V13", "401 403 403 ? ?", new FlagAttribute()) with
+        {
+            Services = Handlers<PermissionHandler, FlagHandler>(),
+            Actual = Nobody,
+            Witness = AdminRole,
+            Reasons = "FlagRequirement",
+        },
+        Permission<PermissionHandler>("V14", Unknown) with
+        {
+            Services = Handlers<PermissionHandler, SuperAdminHandler>(),
+            Actual = AdminRole,
+            Witness = Open,
+            Reasons = "SuperAdminHandler",
+            Conservative = "The handler does not change the result of someone who already has access.",
+        },
+        Assertion("V15", AdminRole, context => context.User.IsInRole("Admin")),
+        Assertion("V16", $"{Nobody} OK", HasScope) with
+        {
+            ExtraProfile = profile => profile.WithScopes("orders.read", "orders.write"),
+        },
+        Assertion("V17", $"{Nobody} 403", HasScope) with { ExtraProfile = profile => profile.WithScopes("orders.writeall") },
+        Assertion("V18", Unknown, UserCode.HasFlag) with
+        {
+            Actual = Nobody,
+            Witness = Open,
+            Reasons = "RequireAssertion reads the request",
+        },
 
         // 5.7 Broken configuration
         Invalid("E1", "missing policy typo", new AuthorizeAttribute("typo")),
@@ -373,6 +528,38 @@ internal static class Cases
             Reasons = "scheme Alt",
         };
 
+    /// <summary>The extra profile is an administrator who signs in with the given schemes.</summary>
+    private static ConformanceCase SignedInWith(
+        string id, string matrix, string? actual, Action<AccessProfileBuilder> signIn, params object[] metadata) =>
+        Minimal(id, matrix, metadata) with
+        {
+            Actual = actual,
+            ExtraProfile = profile => signIn(profile.WithRole("Admin")),
+            Reasons = matrix.Contains('?') ? "scheme Alt" : "",
+            Conservative = "Nobody said which users the other scheme sees.",
+        };
+
+    private static ConformanceCase Permission<THandler>(string id, string matrix, params object[] metadata)
+        where THandler : class, IAuthorizationHandler =>
+        Minimal(id, matrix, [Policy(policy => policy.AddRequirements(new PermissionRequirement("Admin"))), .. metadata]) with
+        {
+            Services = services =>
+            {
+                services.AddHttpContextAccessor().AddScoped<CurrentUser>();
+                services.AddScoped<IAuthorizationHandler, THandler>();
+            },
+            Evaluate = matrix => matrix.EvaluateRequirement<PermissionRequirement>(),
+        };
+
+    private static ConformanceCase Assertion(string id, string matrix, Func<AuthorizationHandlerContext, bool> assertion) =>
+        Minimal(id, matrix, Policy(policy => policy.RequireAssertion(assertion))) with
+        {
+            Evaluate = matrix => matrix.EvaluateAssertions(),
+        };
+
+    private static bool HasScope(AuthorizationHandlerContext context) =>
+        context.User.FindFirst("scope")?.Value.Split(' ').Contains("orders.write") == true;
+
     private static ConformanceCase Invalid(string id, string reason, params object[] metadata) =>
         Minimal(id, Unknown, metadata) with
         {
@@ -399,6 +586,17 @@ internal static class Cases
     private static Action<IServiceCollection> Handler<THandler>() where THandler : class, IAuthorizationHandler =>
         services => services.AddSingleton<IAuthorizationHandler, THandler>();
 
-    private static Action<IServiceCollection> Filter(IFilterMetadata filter) =>
-        services => services.Configure<MvcOptions>(options => options.Filters.Add(filter));
+    private static Action<IServiceCollection> Handlers<TFirst, TSecond>()
+        where TFirst : class, IAuthorizationHandler
+        where TSecond : class, IAuthorizationHandler =>
+        services => services.AddSingleton<IAuthorizationHandler, TFirst>().AddSingleton<IAuthorizationHandler, TSecond>();
+
+    private static Action<IServiceCollection> Filter(params IFilterMetadata[] filters) =>
+        services => services.Configure<MvcOptions>(options =>
+        {
+            foreach (var filter in filters)
+            {
+                options.Filters.Add(filter);
+            }
+        });
 }

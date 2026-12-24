@@ -16,6 +16,7 @@ DELETE /users/{id}    401        403   OK     403
 - Works with controllers and minimal APIs on .NET 8 and later.
 - Works with every test framework. The package has no dependencies besides ASP.NET Core.
 - Never runs your endpoints, sends no requests and collects no telemetry.
+- Runs your own authorization rules only when you allow it.
 - Shows `?` with a reason when a result depends on something it cannot evaluate. It does not guess.
 
 Read [what it cannot see](https://github.com/MaciejWozniczka/WhoCanCall#what-it-cannot-see) before you rely on it.
@@ -82,14 +83,35 @@ Use both tests. The first one shows every change. The second one finds endpoints
 
 | Reason | Which results |
 |---|---|
-| `RequireAssertion` or your own requirement | Where every known requirement is met. A certain `401` or `403` stays |
-| `AuthorizeFilter` or your own MVC authorization filter, also a global one | The same |
-| A scheme other than the default one | Signed-in profiles |
+| `RequireAssertion` or your own requirement, unless you [let it run](#your-own-rules) | Where every known requirement is met. A certain `401` or `403` stays |
+| Your own MVC authorization filter, also a global one | The same |
+| A scheme other than the default one | Signed-in profiles without [`WithScheme`](#authentication-schemes) |
 | Your own `IAuthorizationHandler` for a built-in requirement | Results that depend on that requirement |
 | Your own `IAuthorizationHandler` for every requirement, or a replaced authorization service | Every endpoint with a policy |
 | Broken configuration, e.g. a typo in the name of a policy or a scheme | All |
 
 Known requirements are: signed-in user, role, claim and user name.
+
+## Your own rules
+
+*Since version 0.2.0.* By default the library does not run `RequireAssertion` functions and handlers of your own requirements, because they can depend on anything. When a rule depends only on the user, say so and get a result instead of `?`:
+
+```csharp
+AccessMatrix.For(factory.Services)
+    .Anonymous()
+    .Role("Admin")
+    .EvaluateAssertions()
+    .EvaluateRequirement<PermissionRequirement>()
+    .VerifyAsync();
+```
+
+`EvaluateRequirement<T>()` also accepts a base class or an interface shared by several requirements.
+
+Your handlers run as in a request: in a new dependency injection scope, with an `HttpContext` that has the user, the services and the endpoint, also through `IHttpContextAccessor`. There is no request in it. When a handler reads one, e.g. a header or a route value, or throws an exception, the result is still `?` with the reason.
+
+The library cannot notice a rule that depends on the time, on data that changes, or on something that your middleware puts into `HttpContext.Items`. Do not use these methods for such rules.
+
+If a handler looks the user up in a database, add that user in the test and give the profile the claims that identify them, e.g. `.WithClaim(ClaimTypes.NameIdentifier, user.Id)`. The handlers use the database of the test application.
 
 ## Profiles
 
@@ -101,7 +123,31 @@ Known requirements are: signed-in user, role, claim and user name.
 | `.Roles("User", "Admin")` | One user with both roles |
 | `.Profile("Support", p => p.WithRole("User").WithClaim("department", "support").WithUserName("alice"))` | Any combination |
 
-A profile describes the user **after** `IClaimsTransformation`. If your application adds roles there, add them to the profile.
+A profile describes the user **after** `IClaimsTransformation`. If your application adds roles there, add them to the profile. Use the claim types that your application sees, e.g. `ClaimTypes.Role` and not `role` when the JWT handler renames them.
+
+`.WithScopes("orders.read", "orders.write")` adds one `scope` claim with the scopes separated by spaces, as in most access tokens. For another claim, use `.WithClaim("scp", "orders.read orders.write")`.
+
+### Authentication schemes
+
+*Since version 0.2.0.* Callers are signed in with the default scheme. If a policy names another one, the library does not know whether it sees them, so the result is `?`. Say which scheme the caller uses:
+
+```csharp
+.Profile("Partner", p => p.WithScheme("ApiKey").WithClaim("partner", "acme"))
+```
+
+Schemes that you do not name treat this caller as anonymous. Call `WithScheme` again when several schemes see the same caller with the same claims.
+
+## Report for a pull request
+
+*Since version 0.2.0.* `BuildAsync()` returns the matrix, and `ToMarkdown()` turns it into a table. With an earlier matrix, the report starts with what changed:
+
+```csharp
+var matrix = await AccessMatrix.For(factory.Services).Anonymous().Role("Admin").BuildAsync();
+var previous = await File.ReadAllTextAsync("previous.txt"); // The approved file from the main branch.
+await File.WriteAllTextAsync("access.md", matrix.ToMarkdown(previous));
+```
+
+In GitHub Actions, get the earlier file with `git show origin/main:path/to/file.approved.txt > previous.txt` and show the report with `cat access.md >> "$GITHUB_STEP_SUMMARY"` or `gh pr comment --body-file access.md`. The report lists all endpoints of your application, so do not publish it where strangers should not see them.
 
 ## Options
 
@@ -129,15 +175,15 @@ Files from `UseStaticFiles()` are not endpoints, so they are not in the matrix.
 - **Your own middleware, minimal API endpoint filters** (`AddEndpointFilter`) **and MVC filters that are not authorization filters.** They can reject a request that the matrix shows as `OK`.
 - **`IClaimsTransformation`.** The matrix shows `403` if the profile does not have the roles that it adds.
 - **Your own `IAuthorizationMiddlewareResultHandler`.** It can change the outcome.
-- **Changes inside an assertion, a handler or a filter.** The result is `?` before and after.
+- **Changes inside an assertion, a handler or a filter that it does not run.** The result is `?` before and after.
 
 The library assumes that an `AuthorizationHandler<T>` for your own requirement decides only about that requirement.
 
-Building the matrix creates your authorization handlers, so their constructors run. Their logic does not.
+Building the matrix creates your authorization handlers, so their constructors run. Their logic runs only if you [allow it](#your-own-rules).
 
 ## How it is tested
 
-[`tests/WhoCanCall.Conformance`](https://github.com/MaciejWozniczka/WhoCanCall/tree/main/tests/WhoCanCall.Conformance) starts a real application for each of more than 70 configurations, sends requests as every profile and compares the answers with the matrix. Every result other than `?` must be true. The limitations above are tested too.
+[`tests/WhoCanCall.Conformance`](https://github.com/MaciejWozniczka/WhoCanCall/tree/main/tests/WhoCanCall.Conformance) starts a real application for each of more than 100 configurations, sends requests as every profile and compares the answers with the matrix. Every result other than `?` must be true. The limitations above are tested too.
 
 ```bash
 dotnet test

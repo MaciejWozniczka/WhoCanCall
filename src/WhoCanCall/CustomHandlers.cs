@@ -39,7 +39,7 @@ internal sealed class CustomHandlers
         _typed.Where(handler => handler.RequirementType.IsInstanceOfType(requirement)).Select(handler => handler.Name);
 
     /// <summary>Returns null unless the call goes through the type check in the framework's base class.</summary>
-    private static Type? FindRequirementType(Type handler)
+    public static Type? FindRequirementType(Type handler)
     {
         var entryPoint = handler.GetInterfaceMap(typeof(IAuthorizationHandler)).TargetMethods[0].DeclaringType;
         if (entryPoint is not { IsGenericType: true })

@@ -99,11 +99,11 @@ public sealed class EvaluationTests
         services.AddAuthentication().AddCookie("Other");
 
     [Fact]
-    public async Task Global_authorize_filter_never_gives_allowed()
+    public async Task Global_authorize_filter_is_evaluated()
     {
         var results = await EvaluateAsync(MapFilterController, services => AddFilterController(services, new AuthorizeFilter()));
 
-        Assert.Equal([Access.Unknown, Access.Unknown, Access.Unknown], results);
+        Assert.Equal([Access.Unauthorized, Access.Allowed, Access.Allowed], results);
     }
 
     [Fact]
@@ -126,6 +126,36 @@ public sealed class EvaluationTests
         var matrix = await AccessMatrix.For(services).Role("Admin").BuildAsync();
 
         Assert.Equal("Endpoint     Admin\nANY /closed  ?      (unknown: no authorization services)\nANY /open    OK     (no decision)\n", matrix.ToText());
+    }
+
+    [Fact]
+    public async Task Changes_made_by_a_handler_do_not_reach_other_endpoints()
+    {
+        await using var app = await MatrixTestApp.StartAsync(web =>
+        {
+            web.MapGet("/a", () => "").RequireAuthorization(policy => policy.RequireAssertion(context =>
+            {
+                context.User.AddIdentity(new([new(System.Security.Claims.ClaimTypes.Role, "Admin")], "Test"));
+                return true;
+            }));
+            web.MapGet("/b", () => "").RequireAuthorization(policy => policy.RequireRole("Admin"));
+        });
+
+        var matrix = await AccessMatrix.For(app.Services).Anonymous().Role("User").EvaluateAssertions().BuildAsync();
+
+        Assert.Equal([Access.Allowed, Access.Allowed], matrix.Rows[0].Results);
+        Assert.Equal([Access.Unauthorized, Access.Forbidden], matrix.Rows[1].Results);
+    }
+
+    [Fact]
+    public async Task Unregistered_scheme_in_a_profile_is_an_error()
+    {
+        await using var app = await MatrixTestApp.StartAsync(web => web.MapGet("/", () => ""));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => AccessMatrix.For(app.Services).Profile("Partner", profile => profile.WithScheme("Typo")).BuildAsync());
+
+        Assert.Equal("The profile 'Partner' uses the authentication scheme 'Typo', which is not registered.", exception.Message);
     }
 
     [Fact]
@@ -157,6 +187,8 @@ public sealed class EvaluationTests
         Assert.Throws<ArgumentException>(() => AccessMatrix.For(services).Profile(" ", _ => { }));
         Assert.Throws<ArgumentException>(() => AccessMatrix.For(services).Profile("X", profile => profile.WithClaim("a", "")));
         Assert.Throws<ArgumentException>(() => AccessMatrix.For(services).Role("Admin").Role("Admin"));
+        Assert.Throws<ArgumentException>(() => AccessMatrix.For(services).Profile("X", profile => profile.WithScopes("a b")));
+        Assert.Throws<ArgumentException>(() => AccessMatrix.For(services).Profile("X", profile => profile.WithScopes()));
         await Assert.ThrowsAsync<InvalidOperationException>(() => AccessMatrix.For(services).BuildAsync());
     }
 

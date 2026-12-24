@@ -57,7 +57,11 @@ public sealed class ConformanceTests
     {
         Assert.Equal(testCase.Matrix, string.Join(' ', app.Row.Results.Select(ToSymbol)));
         Assert.Equal(testCase.Reasons, string.Join(", ", app.Row.UnknownReasons));
-        Assert.Equal(0, app.ExecutedUserCode);
+        if (testCase.Evaluate is null)
+        {
+            Assert.Equal(0, app.ExecutedUserCode);
+        }
+
         Assert.Equal(testCase.Actual ?? testCase.Matrix, string.Join(' ', await SendAllAsync(app)));
     }
 

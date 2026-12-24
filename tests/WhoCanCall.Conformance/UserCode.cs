@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -212,4 +214,164 @@ internal sealed class PromotingTransformation : IClaimsTransformation
         principal.AddIdentity(new ClaimsIdentity([new Claim(ClaimTypes.Role, "Admin")]));
         return Task.FromResult(principal);
     }
+}
+
+/// <summary>A marker that an application can put on all its requirements that depend only on the user.</summary>
+internal interface IUserRequirement : IAuthorizationRequirement;
+
+/// <summary>Met by the handlers below, each of which finds the user in another way.</summary>
+internal sealed class PermissionRequirement(string role) : IUserRequirement
+{
+    public string Role { get; } = role;
+}
+
+internal sealed class PermissionHandler : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        if (context.User.IsInRole(requirement.Role))
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A scoped service that remembers the user for the rest of the request.</summary>
+internal sealed class CurrentUser(IHttpContextAccessor accessor)
+{
+    public ClaimsPrincipal? Value
+    {
+        get
+        {
+            var context = accessor.HttpContext;
+            if (context is null)
+            {
+                return null;
+            }
+
+            if (!context.Items.ContainsKey(typeof(CurrentUser)))
+            {
+                context.Items[typeof(CurrentUser)] = context.User;
+            }
+
+            return (ClaimsPrincipal?)context.Items[typeof(CurrentUser)];
+        }
+    }
+}
+
+internal sealed class CurrentUserHandler(CurrentUser user) : AuthorizationHandler<PermissionRequirement>
+{
+    protected override async Task HandleRequirementAsync(
+        AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        await Task.Yield();
+        if (user.Value?.IsInRole(requirement.Role) == true)
+        {
+            context.Succeed(requirement);
+        }
+    }
+}
+
+internal sealed class EndpointNameHandler : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        var role = (context.Resource as HttpContext)?.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
+        if (role is not null && context.User.IsInRole(role))
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Hides that it reads the request.</summary>
+internal sealed class CarefulFlagHandler(IHttpContextAccessor accessor) : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        try
+        {
+            if (accessor.HttpContext?.Request.Headers.ContainsKey(TestAuthHandler.FlagHeader) == true)
+            {
+                context.Succeed(requirement);
+            }
+        }
+        catch (Exception)
+        {
+            // An application can swallow anything.
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class ConstructorFlagHandler(IHttpContextAccessor accessor) : AuthorizationHandler<PermissionRequirement>
+{
+    private readonly bool _hasFlag = accessor.HttpContext?.Request.Headers.ContainsKey(TestAuthHandler.FlagHeader) == true;
+
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        if (_hasFlag)
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class RouteHandler : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        if (context.Resource is HttpContext http && http.GetRouteValue("missing") is null)
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class ThrowingHandler : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement) =>
+        throw new TimeoutException();
+}
+
+internal sealed class BlockedUserHandler : AuthorizationHandler<PermissionRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PermissionRequirement requirement)
+    {
+        if (context.User.HasClaim("blocked", "yes"))
+        {
+            context.Fail();
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Lets one more kind of user pass every role check.</summary>
+internal sealed class SuperAdminRoleHandler : AuthorizationHandler<RolesAuthorizationRequirement>
+{
+    protected override Task HandleRequirementAsync(
+        AuthorizationHandlerContext context, RolesAuthorizationRequirement requirement)
+    {
+        if (context.User.HasClaim("super", "yes"))
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class DerivedAuthorizeFilter : AuthorizeFilter
+{
+    public override Task OnAuthorizationAsync(AuthorizationFilterContext context) => Task.CompletedTask;
 }

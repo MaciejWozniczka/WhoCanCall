@@ -4,6 +4,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Changes that alter the text of the matrix are marked with **Matrix format**. After such an update you have to approve your files again.
 
+## [Unreleased]
+
+### Added
+
+- `EvaluateRequirement<T>()` and `EvaluateAssertions()` run your own authorization rules that depend only on the user, and give a result instead of `?`. When a rule reads the request or throws, the result is still `?`.
+- `WithScheme` in a profile, for policies with an authentication scheme other than the default one.
+- `WithScopes` in a profile, for scopes in one claim separated by spaces.
+- `ToMarkdown` renders a report for a pull request, optionally with the changes since an earlier matrix.
+
+### Changed
+
+- **Matrix format:** `AuthorizeFilter`, also a global one, is evaluated like any other policy. Endpoints with this filter showed `?` before.
+
 ## [0.1.0] - 2026-12-24
 
 The first version.

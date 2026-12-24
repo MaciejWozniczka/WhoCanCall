@@ -1,9 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Authorization;
 
 namespace WhoCanCall;
 
-/// <summary>Builds the policy of an endpoint exactly like <c>AuthorizationMiddleware</c>.</summary>
+/// <summary>Builds the policies of an endpoint exactly like <c>AuthorizationMiddleware</c> and MVC.</summary>
 internal sealed class PolicyReader(IAuthorizationPolicyProvider? policyProvider)
 {
     /// <summary>Returns the policy, or the reason why the application cannot build it.</summary>
@@ -34,11 +35,57 @@ internal sealed class PolicyReader(IAuthorizationPolicyProvider? policyProvider)
         }
         catch (Exception exception)
         {
-            // One mistake must not block the whole matrix. The provider and the attributes are application code,
-            // so any exception type is possible. A real request would fail as well.
-            return (null, $"invalid policy: {exception.GetType().Name}");
+            return (null, DescribeError(exception));
         }
     }
+
+    /// <summary>
+    /// Builds the policy that MVC checks after the middleware. Only the last <see cref="AuthorizeFilter"/> runs,
+    /// with the policies of all of them and of the endpoint's <see cref="IAuthorizeData"/>.
+    /// </summary>
+    public async Task<(AuthorizationPolicy? Policy, string? Error)> ReadFiltersAsync(
+        Endpoint endpoint, IReadOnlyList<AuthorizeFilter> filters)
+    {
+        if (filters.Count == 0)
+        {
+            return (null, null);
+        }
+
+        if (policyProvider is null)
+        {
+            return (null, "no authorization services");
+        }
+
+        try
+        {
+            var builder = new AuthorizationPolicyBuilder();
+            foreach (var filter in filters)
+            {
+                builder.Combine(filter.Policy
+                    ?? await AuthorizationPolicy.CombineAsync(filter.PolicyProvider ?? policyProvider, filter.AuthorizeData ?? [])
+                    ?? throw new InvalidOperationException("AuthorizeFilter has no policy."));
+            }
+
+            var authorizeData = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
+            if (authorizeData.Count > 0
+                && await AuthorizationPolicy.CombineAsync(policyProvider, authorizeData) is { } endpointPolicy)
+            {
+                builder.Combine(endpointPolicy);
+            }
+
+            return (builder.Build(), null);
+        }
+        catch (Exception exception)
+        {
+            return (null, DescribeError(exception));
+        }
+    }
+
+    /// <summary>
+    /// One mistake must not block the whole matrix. The provider and the attributes are application code,
+    /// so any exception type is possible. A real request would fail as well.
+    /// </summary>
+    private static string DescribeError(Exception exception) => $"invalid policy: {exception.GetType().Name}";
 
     private static async Task<AuthorizationPolicy?> CombineAsync(
         IAuthorizationPolicyProvider policyProvider,

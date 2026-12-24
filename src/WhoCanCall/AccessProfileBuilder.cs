@@ -6,6 +6,7 @@ namespace WhoCanCall;
 public sealed class AccessProfileBuilder
 {
     private readonly List<Claim> _claims = [];
+    private readonly List<string> _schemes = [];
 
     internal AccessProfileBuilder()
     {
@@ -39,5 +40,33 @@ public sealed class AccessProfileBuilder
         return this;
     }
 
-    internal AccessProfile Build(string name) => new(name, isAuthenticated: true, _claims);
+    /// <summary>Adds the scopes of an access token as one <c>scope</c> claim, separated by spaces.</summary>
+    /// <param name="scopes">
+    /// The scopes. If your tokens use another claim, write <c>.WithClaim("scp", "orders.read orders.write")</c>.
+    /// </param>
+    public AccessProfileBuilder WithScopes(params string[] scopes)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        if (scopes.Any(scope => string.IsNullOrEmpty(scope) || scope.Any(char.IsWhiteSpace)))
+        {
+            throw new ArgumentException("A scope cannot be empty or contain spaces.", nameof(scopes));
+        }
+
+        return WithClaim("scope", string.Join(' ', scopes));
+    }
+
+    /// <summary>
+    /// Says which authentication scheme the caller signs in with. Call it again when several schemes see the same
+    /// caller with the same claims. Schemes that you do not name treat the caller as anonymous.
+    /// </summary>
+    /// <param name="scheme">The name of a registered scheme.</param>
+    public AccessProfileBuilder WithScheme(string scheme)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
+
+        _schemes.Add(scheme);
+        return this;
+    }
+
+    internal AccessProfile Build(string name) => new(name, isAuthenticated: true, _claims, _schemes);
 }

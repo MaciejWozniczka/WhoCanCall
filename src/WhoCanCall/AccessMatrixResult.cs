@@ -22,4 +22,11 @@ public sealed class AccessMatrixResult
 
     /// <summary>Renders the matrix as plain text with <c>\n</c> line endings on every platform.</summary>
     public string ToText() => TextTable.From(this).ToText();
+
+    /// <summary>Renders a Markdown report, e.g. for a comment in a pull request.</summary>
+    /// <param name="previous">
+    /// An earlier matrix as text, usually the approved file from the main branch. The report then starts with
+    /// what changed since. Pass an empty text when the file did not exist yet.
+    /// </param>
+    public string ToMarkdown(string? previous = null) => MarkdownReport.Create(TextTable.From(this), previous);
 }

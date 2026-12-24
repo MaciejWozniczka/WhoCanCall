@@ -86,7 +86,7 @@ internal static partial class MatrixDiff
     }
 
     /// <summary>The padding after the method depends on other endpoints, so it is not part of the label.</summary>
-    private static string Normalize(string label) => MethodPadding().Replace(label, " ", 1);
+    public static string Normalize(string label) => MethodPadding().Replace(label, " ", 1);
 
     [GeneratedRegex(" +")]
     private static partial Regex MethodPadding();

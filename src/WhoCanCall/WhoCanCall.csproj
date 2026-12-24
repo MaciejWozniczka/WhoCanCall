@@ -2,7 +2,7 @@
   <PropertyGroup>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Maciej Woźniczka</Authors>
     <Description>Tests who can call which endpoint. Reads the endpoints of a running ASP.NET Core application, calculates access for the roles and claims you list, and compares the matrix with a file approved in your repository.</Description>
     <PackageTags>aspnetcore;authorization;testing;security;roles;policies;endpoints;minimal-api</PackageTags>

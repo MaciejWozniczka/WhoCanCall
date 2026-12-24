@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,7 @@ public sealed class AccessMatrixBuilder
     private readonly IServiceProvider _services;
     private readonly List<AccessProfile> _profiles = [];
     private readonly List<Func<RouteEndpoint, bool>> _exclusions = [];
+    private readonly HashSet<Type> _userRequirementTypes = [];
     private Func<RouteEndpoint, string?> _getCustomLabel = _ => null;
     private bool? _isCI;
 
@@ -42,6 +45,23 @@ public sealed class AccessMatrixBuilder
         configure(profile);
         return Add(profile.Build(name));
     }
+
+    /// <summary>
+    /// Runs your handlers of this requirement to get a result instead of <c>?</c>. Use it when the decision depends
+    /// only on the user. The result is still <c>?</c> when a handler reads the request or throws.
+    /// </summary>
+    /// <typeparam name="TRequirement">The requirement, its base class or an interface.</typeparam>
+    public AccessMatrixBuilder EvaluateRequirement<TRequirement>() where TRequirement : IAuthorizationRequirement
+    {
+        _userRequirementTypes.Add(typeof(TRequirement));
+        return this;
+    }
+
+    /// <summary>
+    /// Runs your <c>RequireAssertion</c> functions to get a result instead of <c>?</c>. Use it when all of them
+    /// depend only on the user. The result is still <c>?</c> when a function reads the request or throws.
+    /// </summary>
+    public AccessMatrixBuilder EvaluateAssertions() => EvaluateRequirement<AssertionRequirement>();
 
     /// <summary>Leaves out the endpoints with this route template, e.g. <c>/users/{id}</c>.</summary>
     /// <param name="path">The whole template as shown in the matrix, without the HTTP method. Case is ignored.</param>
@@ -162,7 +182,8 @@ public sealed class AccessMatrixBuilder
         }
 
         await using var scope = _services.CreateAsyncScope();
-        var evaluator = new AccessEvaluator(scope.ServiceProvider);
+        await EnsureSchemesExistAsync(scope.ServiceProvider, profiles);
+        var evaluator = new AccessEvaluator(scope.ServiceProvider, _userRequirementTypes);
         var policyProvider = scope.ServiceProvider.GetService<IAuthorizationPolicyProvider>();
         var hasFallbackPolicy = policyProvider is not null && await policyProvider.GetFallbackPolicyAsync() is not null;
 
@@ -183,6 +204,23 @@ public sealed class AccessMatrixBuilder
         }
 
         return new AccessMatrixResult(profiles, UniqueLabels.Apply(rows));
+    }
+
+    /// <summary>A typo in the test would make the caller anonymous everywhere.</summary>
+    private static async Task EnsureSchemesExistAsync(IServiceProvider services, IReadOnlyList<AccessProfile> profiles)
+    {
+        var schemes = new Schemes(services, services.GetService<IAuthenticationSchemeProvider>());
+        foreach (var profile in profiles)
+        {
+            foreach (var scheme in profile.Schemes)
+            {
+                if (!await schemes.ExistsAsync(scheme))
+                {
+                    throw new InvalidOperationException(
+                        $"The profile '{profile.Name}' uses the authentication scheme '{scheme}', which is not registered.");
+                }
+            }
+        }
     }
 
     private AccessMatrixBuilder Add(AccessProfile profile)

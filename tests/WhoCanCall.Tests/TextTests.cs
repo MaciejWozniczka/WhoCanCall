@@ -107,6 +107,60 @@ public sealed class TextTests
     public void Diff_explains_unusual_files(string approved, string expected) =>
         Assert.Equal(expected, MatrixDiff.Describe(approved, TextTable.From(CreateMatrix(CreateRow("GET", "/", "OK OK")))));
 
+    [Fact]
+    public void Markdown_report_is_a_table()
+    {
+        var report = CreateMatrix(
+            CreateRow("GET", "/a|b/{**path}", "OK ?", AccessDecision.None, "@owner"),
+            CreateRow("DELETE", "/c", "401 403")).ToMarkdown();
+
+        Assert.Equal(
+            """
+            ### Who can call which endpoint
+
+            | Endpoint | Anonymous | Sales team | Note |
+            | --- | --- | --- | --- |
+            | GET /a\|b/{\*\*path} | OK | ? | (no decision) (unknown: &#64;owner) |
+            | DELETE /c | 401 | 403 |  |
+
+            """.ReplaceLineEndings("\n"),
+            report);
+    }
+
+    [Fact]
+    public void Markdown_report_starts_with_changes()
+    {
+        var previous = CreateMatrix(CreateRow("GET", "/```", "401 403")).ToText().ReplaceLineEndings("\r\n");
+
+        var report = CreateMatrix(CreateRow("GET", "/```", "401 OK")).ToMarkdown(previous);
+
+        Assert.StartsWith(
+            """
+            ### Who can call which endpoint
+
+            ````text
+            Access changed for 1 endpoint:
+
+            GET /```
+              Sales team: 403 -> OK
+            ````
+
+            <details><summary>All endpoints (1)</summary>
+
+            | Endpoint |
+            """.ReplaceLineEndings("\n").TrimEnd('|').TrimEnd(),
+            report);
+    }
+
+    [Fact]
+    public void Markdown_report_without_changes_says_so()
+    {
+        var matrix = CreateMatrix(CreateRow("GET", "/", "OK OK"));
+
+        Assert.Contains("Access has not changed.", matrix.ToMarkdown(matrix.ToText()));
+        Assert.Contains("This is the first access matrix.", matrix.ToMarkdown(""));
+    }
+
     private static AccessMatrixResult CreateMatrix(params AccessRow[] rows) => new(
         [AccessProfile.Anonymous(), new AccessProfileBuilder().WithRole("Sales").Build("Sales team")], rows);
 

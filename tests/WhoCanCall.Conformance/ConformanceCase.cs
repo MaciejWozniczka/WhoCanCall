@@ -35,6 +35,9 @@ public sealed record ConformanceCase(string Id, string Matrix)
     /// <summary>An additional profile, added as the last column.</summary>
     public Action<AccessProfileBuilder>? ExtraProfile { get; init; }
 
+    /// <summary>Options of the matrix that let it run application code.</summary>
+    public Action<AccessMatrixBuilder>? Evaluate { get; init; }
+
     public Action<IEndpointRouteBuilder>? Map { get; init; }
 
     /// <summary>A controller with exactly one action, used instead of <see cref="Map"/>.</summary>
