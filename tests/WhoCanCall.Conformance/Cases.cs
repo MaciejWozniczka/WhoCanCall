@@ -310,13 +310,14 @@ internal static class Cases
                 Fallback(AdminPolicy)(services);
             },
         },
-        new("G20", IsNet11 ? UnknownSignedIn : Unknown)
+        new("G20", IsNet11 ? $"{UnknownSignedIn} OK" : $"{UnknownSignedIn} ?")
         {
+            ExtraProfile = profile => profile.WithScheme(TestAuthHandler.Alt),
             Controller = typeof(PlainController),
             Map = app => app.MapControllers().WithMetadata(Policy(
                 policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireAuthenticatedUser())),
             Services = Filter(new AuthorizeFilter()),
-            Actual = "401 401 401 401 401",
+            Actual = "401 401 401 401 401 OK",
             Reasons = IsNet11 ? "scheme Alt" : "AuthorizeFilter, scheme Alt",
             Conservative = "Before .NET 11 the filter takes the user from the policy of the endpoint, which has another scheme.",
         },
