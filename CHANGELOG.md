@@ -4,9 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Changes that alter the text of the matrix are marked with **Matrix format**. After such an update you have to approve your files again.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-24
 
-The first version, planned as 0.1.0.
+The first version.
 
 ### Added
 
@@ -18,4 +18,4 @@ The first version, planned as 0.1.0.
 - `AssertEveryEndpointIsDecidedAsync` finds endpoints without an access decision.
 - `Exclude` and `Label` for endpoints that need special treatment.
 
-[Unreleased]: https://github.com/MaciejWozniczka/WhoCanCall/commits/main
+[0.1.0]: https://github.com/MaciejWozniczka/WhoCanCall/releases/tag/v0.1.0

@@ -18,13 +18,17 @@ DELETE /users/{id}    401        403   OK     403
 - Never runs your endpoints, sends no requests and collects no telemetry.
 - Shows `?` with a reason when a result depends on something it cannot evaluate. It does not guess.
 
-Read [what it cannot see](#what-it-cannot-see) before you rely on it.
+Read [what it cannot see](https://github.com/MaciejWozniczka/WhoCanCall#what-it-cannot-see) before you rely on it.
 
 ## Quick start
 
-> The package is not on NuGet yet. Until then, reference `src/WhoCanCall` or build the package with `dotnet pack src/WhoCanCall`.
+Add the package to a test project that uses `Microsoft.AspNetCore.Mvc.Testing`:
 
-In a test project with `Microsoft.AspNetCore.Mvc.Testing`:
+```bash
+dotnet add package WhoCanCall
+```
+
+Then write two tests:
 
 ```csharp
 public class AuthorizationTests(WebApplicationFactory<Program> factory)
@@ -133,7 +137,7 @@ Building the matrix creates your authorization handlers, so their constructors r
 
 ## How it is tested
 
-[`tests/WhoCanCall.Conformance`](tests/WhoCanCall.Conformance) starts a real application for each of more than 70 configurations, sends requests as every profile and compares the answers with the matrix. Every result other than `?` must be true. The limitations above are tested too.
+[`tests/WhoCanCall.Conformance`](https://github.com/MaciejWozniczka/WhoCanCall/tree/main/tests/WhoCanCall.Conformance) starts a real application for each of more than 70 configurations, sends requests as every profile and compares the answers with the matrix. Every result other than `?` must be true. The limitations above are tested too.
 
 ```bash
 dotnet test
@@ -144,4 +148,4 @@ You need the .NET 10 SDK and the ASP.NET Core 8 runtime.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/MaciejWozniczka/WhoCanCall/blob/main/LICENSE)
