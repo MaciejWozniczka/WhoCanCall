@@ -13,7 +13,7 @@ GET    /tickets       401        403   403    OK
 DELETE /users/{id}    401        403   OK     403
 ```
 
-- Works with controllers and minimal APIs on .NET 8 and later.
+- Works with controllers and minimal APIs on .NET 8, 9, 10 and 11.
 - Works with every test framework. The package has no dependencies besides ASP.NET Core.
 - Never runs your endpoints or sends requests, unless you [ask for it](#check-with-real-requests). Collects no telemetry.
 - Runs your own authorization rules only when you allow it.
@@ -218,7 +218,7 @@ dotnet test
 dotnet run -c Release -f net10.0 --project benchmarks/WhoCanCall.Benchmarks
 ```
 
-You need the .NET 10 SDK and the ASP.NET Core 8 runtime. The conformance tests also run on .NET 11 in CI.
+You need the .NET 10 SDK and the ASP.NET Core 8 and 9 runtimes. The conformance tests also run on .NET 11 in CI.
 
 ## License
 

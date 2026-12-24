@@ -16,7 +16,7 @@ Changes that alter the text of the matrix are marked with **Matrix format**. Aft
 
 ### Fixed
 
-- On .NET 11, endpoints with `.ShortCircuit()` showed `401` or `403` although nothing protects them. The conformance tests now run on .NET 11 too.
+- On .NET 11, endpoints with `.ShortCircuit()` showed `401` or `403` although nothing protects them. The conformance tests now run on .NET 8, 9, 10 and 11.
 
 ### Changed
 
