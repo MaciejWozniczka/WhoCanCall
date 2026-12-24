@@ -31,3 +31,15 @@ jobs:
         with:
           name: package
           path: artifacts
+
+  net11:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      # A newer SDK has new analyzers, and this job checks only behavior.
+      - run: >
+          dotnet test tests/WhoCanCall.Conformance -c Release -f net11.0
+          -p:IncludeNet11=true -p:TreatWarningsAsErrors=false

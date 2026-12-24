@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Optional, because it needs a newer SDK than the rest of the repository. The package targets .NET 8 and 10. -->
+  <PropertyGroup Condition="'$(IncludeNet11)' == 'true'">
+    <TargetFrameworks>$(TargetFrameworks);net11.0</TargetFrameworks>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
@@ -11,6 +15,9 @@
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/WhoCanCall/WhoCanCall.csproj" />
