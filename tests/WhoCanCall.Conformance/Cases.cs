@@ -28,6 +28,8 @@ internal static class Cases
     private const string Broken = "500 500 500 500 500";
     private const string Raw403 = "raw403 raw403 raw403 raw403 raw403";
 
+    private static readonly bool IsNet11 = Environment.Version.Major >= 11;
+
     private static readonly AuthorizationPolicy AdminPolicy = Policy(policy => policy.RequireRole("Admin"));
     private static readonly AuthorizationPolicy SignedInPolicy = Policy(policy => policy.RequireAuthenticatedUser());
 
@@ -85,14 +87,8 @@ internal static class Cases
             Map = app => app.MapGet("/", UserCode.Endpoint).ShortCircuit(),
             Services = Fallback(SignedInPolicy),
         },
-        new("FB5", Open) // Not refused by ASP.NET Core: the policy object is silently ignored.
-        {
-            Map = app => app.MapGet("/", UserCode.Endpoint).WithMetadata(AdminPolicy).ShortCircuit(),
-        },
-        new("FB6", Open) // The same for requirement data.
-        {
-            Map = app => app.MapGet("/", UserCode.Endpoint).WithMetadata(new AdminRequirementAttribute()).ShortCircuit(),
-        },
+        IgnoredBeforeNet11("FB5", AdminPolicy),
+        IgnoredBeforeNet11("FB6", new AdminRequirementAttribute()),
 
         // 5.3 IAuthorizationRequirementData
         Flagged("Q1", Unknown, "OK OK OK OK OK", new FlagAttribute()),
@@ -274,7 +270,7 @@ internal static class Cases
             Reasons = "AuthorizeFilter",
             Conservative = "The result depends on whether UseAuthentication runs before UseRouting.",
         },
-        new("G16", Unknown)
+        new("G16", UnknownSignedIn)
         {
             Controller = typeof(PlainController),
             Services = services =>
@@ -284,8 +280,8 @@ internal static class Cases
             },
             Evaluate = matrix => matrix.EvaluateAssertions(),
             Actual = "401 401 401 401 401",
-            Reasons = "AuthorizeFilter, scheme Alt",
-            Conservative = "The filter takes the user from the fallback policy, which has another scheme.",
+            Reasons = "RequireAssertion, scheme Alt",
+            Conservative = "Nobody said which users the other scheme sees.",
         },
         new("G17", Unknown)
         {
@@ -303,6 +299,26 @@ internal static class Cases
             Actual = SignedIn,
             Reasons = "DerivedAuthorizeFilter",
             Conservative = "A subclass can do anything.",
+        },
+        new("G19", IsNet11 ? SignedIn : AdminRole) // Before .NET 11 the filter overlooks the policy of the endpoint.
+        {
+            Controller = typeof(PlainController),
+            Map = app => app.MapControllers().WithMetadata(SignedInPolicy),
+            Services = services =>
+            {
+                Filter(new AuthorizeFilter())(services);
+                Fallback(AdminPolicy)(services);
+            },
+        },
+        new("G20", IsNet11 ? UnknownSignedIn : Unknown)
+        {
+            Controller = typeof(PlainController),
+            Map = app => app.MapControllers().WithMetadata(Policy(
+                policy => policy.AddAuthenticationSchemes(TestAuthHandler.Alt).RequireAuthenticatedUser())),
+            Services = Filter(new AuthorizeFilter()),
+            Actual = "401 401 401 401 401",
+            Reasons = IsNet11 ? "scheme Alt" : "AuthorizeFilter, scheme Alt",
+            Conservative = "Before .NET 11 the filter takes the user from the policy of the endpoint, which has another scheme.",
         },
 
         // 5.6 Authentication schemes. The profiles sign in with the default scheme, "Test".
@@ -559,6 +575,13 @@ internal static class Cases
 
     private static bool HasScope(AuthorizationHandlerContext context) =>
         context.User.FindFirst("scope")?.Value.Split(' ').Contains("orders.write") == true;
+
+    /// <summary>Authorization that a short-circuited endpoint silently ignores. Newer versions refuse it.</summary>
+    private static ConformanceCase IgnoredBeforeNet11(string id, object metadata) =>
+        (IsNet11 ? Invalid(id, "[Authorize] with ShortCircuit") : new ConformanceCase(id, Open)) with
+        {
+            Map = app => app.MapGet("/", UserCode.Endpoint).WithMetadata(metadata).ShortCircuit(),
+        };
 
     private static ConformanceCase Invalid(string id, string reason, params object[] metadata) =>
         Minimal(id, Unknown, metadata) with

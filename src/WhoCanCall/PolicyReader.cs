@@ -41,7 +41,7 @@ internal sealed class PolicyReader(IAuthorizationPolicyProvider? policyProvider)
 
     /// <summary>
     /// Builds the policy that MVC checks after the middleware. Only the last <see cref="AuthorizeFilter"/> runs,
-    /// with the policies of all of them and of the endpoint's <see cref="IAuthorizeData"/>.
+    /// with the policies of all of them and of the endpoint.
     /// </summary>
     public async Task<(AuthorizationPolicy? Policy, string? Error)> ReadFiltersAsync(
         Endpoint endpoint, IReadOnlyList<AuthorizeFilter> filters)
@@ -66,9 +66,16 @@ internal sealed class PolicyReader(IAuthorizationPolicyProvider? policyProvider)
                     ?? throw new InvalidOperationException("AuthorizeFilter has no policy."));
             }
 
+            // Before .NET 11 the filter sees only IAuthorizeData, so it applies FallbackPolicy more often.
             var authorizeData = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
-            if (authorizeData.Count > 0
-                && await AuthorizationPolicy.CombineAsync(policyProvider, authorizeData) is { } endpointPolicy)
+            var endpointPolicy = AspNetCoreVersion.IsAtLeast11
+                ? await CombineAsync(
+                    policyProvider,
+                    authorizeData,
+                    endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>(),
+                    endpoint.Metadata.GetOrderedMetadata<IAuthorizationRequirementData>())
+                : await AuthorizationPolicy.CombineAsync(policyProvider, authorizeData);
+            if (endpointPolicy is not null)
             {
                 builder.Combine(endpointPolicy);
             }

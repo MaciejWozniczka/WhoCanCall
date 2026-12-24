@@ -14,6 +14,10 @@ Changes that alter the text of the matrix are marked with **Matrix format**. Aft
 - `WithScopes` in a profile, for scopes in one claim separated by spaces.
 - `ToMarkdown` renders a report for a pull request, optionally with the changes since an earlier matrix.
 
+### Fixed
+
+- On .NET 11, endpoints with `.ShortCircuit()` showed `401` or `403` although nothing protects them. The conformance tests now run on .NET 11 too.
+
 ### Changed
 
 - **Matrix format:** `AuthorizeFilter`, also a global one, is evaluated like any other policy. Endpoints with this filter showed `?` before.

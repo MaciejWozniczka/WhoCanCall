@@ -218,7 +218,7 @@ dotnet test
 dotnet run -c Release -f net10.0 --project benchmarks/WhoCanCall.Benchmarks
 ```
 
-You need the .NET 10 SDK and the ASP.NET Core 8 runtime.
+You need the .NET 10 SDK and the ASP.NET Core 8 runtime. The conformance tests also run on .NET 11 in CI.
 
 ## License
 

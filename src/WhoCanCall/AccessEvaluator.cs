@@ -52,9 +52,8 @@ internal sealed class AccessEvaluator
 
         if (ShortCircuit.IsUsedBy(endpoint))
         {
-            // The authorization middleware never runs. ASP.NET Core only refuses this for IAuthorizeData.
-            // An AuthorizeFilter does run, but whether anybody is signed in by then depends on the middleware order.
-            return endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null
+            // The authorization middleware never runs. An AuthorizeFilter does run, but whether anybody is signed in by then depends on the middleware order.
+            return ShortCircuit.IsRefusedFor(endpoint)
                 ? AllUnknown(profiles, ["[Authorize] with ShortCircuit"])
                 : AllAllowedUnless(profiles, authorizeFilters.Count > 0 && !filtersAllowAnonymous
                     ? [.. unknownFilters, nameof(AuthorizeFilter)]
