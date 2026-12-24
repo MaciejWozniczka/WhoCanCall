@@ -1,0 +1,29 @@
+# Publishes the package when a tag such as v0.1.0 is pushed.
+# Before the first release, add a trusted publishing policy for this workflow on nuget.org
+# and the repository variable NUGET_USER with your nuget.org user name.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet test -c Release
+      - run: dotnet pack src/WhoCanCall -c Release -o artifacts -p:Version="${GITHUB_REF_NAME#v}"
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
