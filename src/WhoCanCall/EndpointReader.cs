@@ -10,7 +10,7 @@ namespace WhoCanCall;
 /// <summary>Reads controller and minimal API endpoints; both are <see cref="RouteEndpoint"/>.</summary>
 internal static class EndpointReader
 {
-    private const string AnyMethod = "ANY";
+    public const string AnyMethod = "ANY";
 
     public static IReadOnlyList<RouteEndpoint> Read(EndpointDataSource source) =>
     [

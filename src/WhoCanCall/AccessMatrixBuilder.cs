@@ -107,11 +107,7 @@ public sealed class AccessMatrixBuilder
     /// <summary>Reads the endpoints and evaluates every profile. Endpoint code is not executed.</summary>
     public async Task<AccessMatrixResult> BuildAsync()
     {
-        if (_profiles.Count == 0)
-        {
-            throw new InvalidOperationException("Add at least one profile, e.g. .Anonymous() or .Role(\"Admin\").");
-        }
-
+        EnsureHasProfiles();
         return await BuildAsync([.. _profiles]);
     }
 
@@ -173,7 +169,66 @@ public sealed class AccessMatrixBuilder
             + "\nAdd [Authorize] or [AllowAnonymous], or leave the endpoint out with .Exclude(...).");
     }
 
-    private async Task<AccessMatrixResult> BuildAsync(IReadOnlyList<AccessProfile> profiles)
+    /// <summary>
+    /// Sends real requests to the addresses you list and compares the answers with the matrix. This also notices
+    /// what the matrix cannot see, e.g. a missing <c>UseAuthorization()</c>. Results that are <c>?</c> are skipped.
+    /// </summary>
+    /// <remarks>
+    /// The endpoints run for every profile that has access, so list only those that are safe to call in a test.
+    /// </remarks>
+    /// <param name="client">
+    /// A client of the test application that does not follow redirects and does not keep cookies.
+    /// </param>
+    /// <param name="configure">Lists the requests and says how a profile signs in.</param>
+    /// <exception cref="AccessMatrixException">The application does not behave like the matrix.</exception>
+    public async Task AssertMatchesRequestsAsync(HttpClient client, Action<AccessRequestsBuilder> configure)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(configure);
+        EnsureHasProfiles();
+
+        var options = new AccessRequestsBuilder();
+        configure(options);
+        if (options.Requests.Count == 0)
+        {
+            throw new InvalidOperationException("Add at least one request, e.g. .Get(\"/orders/1\").");
+        }
+
+        var endpoints = ReadEndpoints();
+        var router = new RequestRouter(endpoints, _services.GetService<ParameterPolicyFactory>());
+
+        // Find all endpoints first, so that a typo does not leave the test half done.
+        var planned = options.Requests.Select(request => (Request: request, Endpoint: router.Find(request))).ToList();
+        var check = new RequestCheck(client, options);
+        var differences = new List<string>();
+        await using var scope = _services.CreateAsyncScope();
+        var evaluator = await CreateEvaluatorAsync(scope.ServiceProvider, _profiles);
+        foreach (var (request, endpoint) in planned)
+        {
+            var evaluation = await evaluator.EvaluateAsync(endpoint, _profiles);
+            if (await check.FindDifferencesAsync(request, evaluation.Results, _profiles) is { Length: > 0 } description)
+            {
+                differences.Add($"{request} -> {EndpointReader.GetLabel(endpoint)}\n{description}");
+            }
+        }
+
+        if (differences.Count > 0)
+        {
+            throw new AccessMatrixException(
+                $"The matrix is not confirmed for {differences.Count} of {planned.Count} requests:\n\n"
+                + string.Join('\n', differences));
+        }
+    }
+
+    private void EnsureHasProfiles()
+    {
+        if (_profiles.Count == 0)
+        {
+            throw new InvalidOperationException("Add at least one profile, e.g. .Anonymous() or .Role(\"Admin\").");
+        }
+    }
+
+    private List<RouteEndpoint> ReadEndpoints()
     {
         var endpoints = EndpointReader.Read(_services.GetRequiredService<EndpointDataSource>());
         if (endpoints.Count == 0)
@@ -181,14 +236,19 @@ public sealed class AccessMatrixBuilder
             throw new InvalidOperationException("The application has no endpoints. Start it before building the matrix.");
         }
 
+        return [.. endpoints.Where(endpoint => !_exclusions.Any(isExcluded => isExcluded(endpoint)))];
+    }
+
+    private async Task<AccessMatrixResult> BuildAsync(IReadOnlyList<AccessProfile> profiles)
+    {
+        var endpoints = ReadEndpoints();
         await using var scope = _services.CreateAsyncScope();
-        await EnsureSchemesExistAsync(scope.ServiceProvider, profiles);
-        var evaluator = new AccessEvaluator(scope.ServiceProvider, _userRequirementTypes);
+        var evaluator = await CreateEvaluatorAsync(scope.ServiceProvider, profiles);
         var policyProvider = scope.ServiceProvider.GetService<IAuthorizationPolicyProvider>();
         var hasFallbackPolicy = policyProvider is not null && await policyProvider.GetFallbackPolicyAsync() is not null;
 
         var rows = new List<(Endpoint, AccessRow)>();
-        foreach (var endpoint in endpoints.Where(endpoint => !_exclusions.Any(isExcluded => isExcluded(endpoint))))
+        foreach (var endpoint in endpoints)
         {
             var evaluation = await evaluator.EvaluateAsync(endpoint, profiles);
             var label = _getCustomLabel(endpoint)?.ReplaceLineEndings(" ") ?? EndpointReader.GetLabel(endpoint);
@@ -206,9 +266,10 @@ public sealed class AccessMatrixBuilder
         return new AccessMatrixResult(profiles, UniqueLabels.Apply(rows));
     }
 
-    /// <summary>A typo in the test would make the caller anonymous everywhere.</summary>
-    private static async Task EnsureSchemesExistAsync(IServiceProvider services, IReadOnlyList<AccessProfile> profiles)
+    private async Task<AccessEvaluator> CreateEvaluatorAsync(
+        IServiceProvider services, IReadOnlyList<AccessProfile> profiles)
     {
+        // A typo in the test would make the caller anonymous everywhere.
         var schemes = new Schemes(services, services.GetService<IAuthenticationSchemeProvider>());
         foreach (var profile in profiles)
         {
@@ -221,6 +282,8 @@ public sealed class AccessMatrixBuilder
                 }
             }
         }
+
+        return new AccessEvaluator(services, _userRequirementTypes);
     }
 
     private AccessMatrixBuilder Add(AccessProfile profile)

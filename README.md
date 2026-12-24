@@ -15,7 +15,7 @@ DELETE /users/{id}    401        403   OK     403
 
 - Works with controllers and minimal APIs on .NET 8 and later.
 - Works with every test framework. The package has no dependencies besides ASP.NET Core.
-- Never runs your endpoints, sends no requests and collects no telemetry.
+- Never runs your endpoints or sends requests, unless you [ask for it](#check-with-real-requests). Collects no telemetry.
 - Runs your own authorization rules only when you allow it.
 - Shows `?` with a reason when a result depends on something it cannot evaluate. It does not guess.
 
@@ -94,7 +94,7 @@ Known requirements are: signed-in user, role, claim and user name.
 
 ## Your own rules
 
-*Since version 0.2.0.* By default the library does not run `RequireAssertion` functions and handlers of your own requirements, because they can depend on anything. When a rule depends only on the user, say so and get a result instead of `?`:
+*Since version 0.3.0.* By default the library does not run `RequireAssertion` functions and handlers of your own requirements, because they can depend on anything. When a rule depends only on the user, say so and get a result instead of `?`:
 
 ```csharp
 AccessMatrix.For(factory.Services)
@@ -129,7 +129,7 @@ A profile describes the user **after** `IClaimsTransformation`. If your applicat
 
 ### Authentication schemes
 
-*Since version 0.2.0.* Callers are signed in with the default scheme. If a policy names another one, the library does not know whether it sees them, so the result is `?`. Say which scheme the caller uses:
+*Since version 0.3.0.* Callers are signed in with the default scheme. If a policy names another one, the library does not know whether it sees them, so the result is `?`. Say which scheme the caller uses:
 
 ```csharp
 .Profile("Partner", p => p.WithScheme("ApiKey").WithClaim("partner", "acme"))
@@ -137,9 +137,37 @@ A profile describes the user **after** `IClaimsTransformation`. If your applicat
 
 Schemes that you do not name treat this caller as anonymous. Call `WithScheme` again when several schemes see the same caller with the same claims.
 
+## Check with real requests
+
+*Since version 0.3.0.* The matrix is calculated, so it does not notice e.g. a missing `UseAuthorization()`. For the endpoints you choose, the library can send real requests as every profile and compare the answers:
+
+```csharp
+[Fact]
+public async Task Matrix_is_true()
+{
+    using var client = factory.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = false });
+
+    await AccessMatrix.For(factory.Services)
+        .Anonymous()
+        .Role("Admin")
+        .AssertMatchesRequestsAsync(client, requests => requests
+            .SignIn((request, profile) => request.Headers.Authorization = new("Bearer", CreateToken(profile.Claims)))
+            .Get("/orders/1")
+            .Send(HttpMethod.Delete, "/users/1"));
+}
+```
+
+`CreateToken` is your code: the library does not know how callers sign in to your application.
+
+**These endpoints really run** for every profile with access. List only those that are safe in a test, and use a test database.
+
+- `401` and `403` are rejections. `2xx`, `400`, `404`, `409` and `422` mean that the caller got past authorization. Any other answer, e.g. a redirect, proves nothing and fails the test.
+- With cookie authentication, explain redirects: `.ReadResponse(r => r.Headers.Location?.AbsolutePath == "/Account/Login" ? Access.Unauthorized : null)`.
+- Results that are `?` in the matrix are not compared.
+
 ## Report for a pull request
 
-*Since version 0.2.0.* `BuildAsync()` returns the matrix, and `ToMarkdown()` turns it into a table. With an earlier matrix, the report starts with what changed:
+*Since version 0.3.0.* `BuildAsync()` returns the matrix, and `ToMarkdown()` turns it into a table. With an earlier matrix, the report starts with what changed:
 
 ```csharp
 var matrix = await AccessMatrix.For(factory.Services).Anonymous().Role("Admin").BuildAsync();
@@ -168,7 +196,7 @@ Files from `UseStaticFiles()` are not endpoints, so they are not in the matrix.
 
 ## What it cannot see
 
-`OK` means only that the endpoint's authorization lets the user in. The library does not see:
+`OK` means only that the endpoint's authorization lets the user in. The matrix does not see the following. [Real requests](#check-with-real-requests) can show some of it:
 
 - **Whether `UseAuthorization()` is in the right place.** Without it, or with a wrong order of middleware, the matrix can show protection that does not exist.
 - **Checks inside your methods**, e.g. whether an order belongs to the user (IDOR).

@@ -103,7 +103,7 @@ internal sealed partial class TextTable
 
     private static string[] ToCells(AccessRow row) => [.. row.Results.Select(ToSymbol)];
 
-    private static string ToSymbol(Access access) => access switch
+    public static string ToSymbol(Access access) => access switch
     {
         Access.Allowed => "OK",
         Access.Unauthorized => "401",

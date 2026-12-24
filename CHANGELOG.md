@@ -8,6 +8,7 @@ Changes that alter the text of the matrix are marked with **Matrix format**. Aft
 
 ### Added
 
+- `AssertMatchesRequestsAsync` checks the matrix with real requests to the endpoints you choose.
 - `EvaluateRequirement<T>()` and `EvaluateAssertions()` run your own authorization rules that depend only on the user, and give a result instead of `?`. When a rule reads the request or throws, the result is still `?`.
 - `WithScheme` in a profile, for policies with an authentication scheme other than the default one.
 - `WithScopes` in a profile, for scopes in one claim separated by spaces.
