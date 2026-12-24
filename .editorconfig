@@ -1,0 +1,24 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.cs]
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+
+[*.{csproj,props,slnx,yml,json}]
+indent_size = 2
+
+# Test names use underscores, and a test class can be public without being an API.
+[{tests,samples,benchmarks}/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1515.severity = none
+
+# The approved matrix always has LF line endings.
+[*.approved.txt]
+end_of_line = lf
