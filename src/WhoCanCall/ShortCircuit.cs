@@ -19,8 +19,7 @@ internal static class ShortCircuit
     /// Before .NET 11 it notices only <see cref="IAuthorizeData"/>.
     /// </summary>
     public static bool IsRefusedFor(Endpoint endpoint) =>
-        endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null
-        || (AspNetCoreVersion.IsAtLeast11
-            && (endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is not null
-                || endpoint.Metadata.GetMetadata<IAuthorizationRequirementData>() is not null));
+        AspNetCoreVersion.IsAtLeast11
+            ? PolicyReader.HasPolicies(endpoint)
+            : endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null;
 }

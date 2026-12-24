@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace WhoCanCall;
@@ -17,14 +18,28 @@ internal enum Visibility
 }
 
 /// <summary>The authentication schemes of the application.</summary>
-internal sealed class Schemes(IServiceProvider services, IAuthenticationSchemeProvider? provider)
+internal sealed class Schemes(IServiceProvider services)
 {
+    private readonly IAuthenticationSchemeProvider? _provider = services.GetService<IAuthenticationSchemeProvider>();
+
     /// <summary>The scheme used when a policy names none. Null when the application has no default.</summary>
     public async Task<string?> GetDefaultAsync() =>
-        provider is null ? null : (await provider.GetDefaultAuthenticateSchemeAsync())?.Name;
+        _provider is null ? null : (await _provider.GetDefaultAuthenticateSchemeAsync())?.Name;
 
-    public async Task<bool> ExistsAsync(string scheme) =>
-        provider is not null && await provider.GetSchemeAsync(scheme) is not null;
+    /// <summary>Returns the names that are not registered.</summary>
+    public async Task<IReadOnlyList<string>> FindMissingAsync(IEnumerable<string> names)
+    {
+        var missing = new List<string>();
+        foreach (var name in names)
+        {
+            if (_provider is null || await _provider.GetSchemeAsync(name) is null)
+            {
+                missing.Add(name);
+            }
+        }
+
+        return missing;
+    }
 
     /// <summary>Compares the schemes named in a policy, or the default one, with those of the profile.</summary>
     public async Task<Visibility> FindVisibilityAsync(IReadOnlyList<string> policySchemes, AccessProfile profile)
@@ -61,7 +76,7 @@ internal sealed class Schemes(IServiceProvider services, IAuthenticationSchemePr
     /// <summary>A scheme can hand the request over to another one, and then it sees the users of that one.</summary>
     private async Task<bool> MayForwardAsync(string name)
     {
-        var scheme = provider is null ? null : await provider.GetSchemeAsync(name);
+        var scheme = _provider is null ? null : await _provider.GetSchemeAsync(name);
         if (FindOptionsType(scheme?.HandlerType) is not { } optionsType
             || services.GetService(typeof(IOptionsMonitor<>).MakeGenericType(optionsType))
                 is not IOptionsMonitor<AuthenticationSchemeOptions> monitor)

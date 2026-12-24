@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Http;
@@ -194,8 +193,7 @@ public sealed class AccessMatrixBuilder
             throw new InvalidOperationException("Add at least one request, e.g. .Get(\"/orders/1\").");
         }
 
-        var endpoints = ReadEndpoints();
-        var router = new RequestRouter(endpoints, _services.GetService<ParameterPolicyFactory>());
+        var router = new RequestRouter(ReadAllEndpoints(), IsExcluded, _services.GetService<ParameterPolicyFactory>());
 
         // Find all endpoints first, so that a typo does not leave the test half done.
         var planned = options.Requests.Select(request => (Request: request, Endpoint: router.Find(request))).ToList();
@@ -208,7 +206,7 @@ public sealed class AccessMatrixBuilder
             var evaluation = await evaluator.EvaluateAsync(endpoint, _profiles);
             if (await check.FindDifferencesAsync(request, evaluation.Results, _profiles) is { Length: > 0 } description)
             {
-                differences.Add($"{request} -> {EndpointReader.GetLabel(endpoint)}\n{description}");
+                differences.Add($"{request} -> {GetLabel(endpoint)}\n{description}");
             }
         }
 
@@ -228,7 +226,7 @@ public sealed class AccessMatrixBuilder
         }
     }
 
-    private List<RouteEndpoint> ReadEndpoints()
+    private IReadOnlyList<RouteEndpoint> ReadAllEndpoints()
     {
         var endpoints = EndpointReader.Read(_services.GetRequiredService<EndpointDataSource>());
         if (endpoints.Count == 0)
@@ -236,12 +234,17 @@ public sealed class AccessMatrixBuilder
             throw new InvalidOperationException("The application has no endpoints. Start it before building the matrix.");
         }
 
-        return [.. endpoints.Where(endpoint => !_exclusions.Any(isExcluded => isExcluded(endpoint)))];
+        return endpoints;
     }
+
+    private bool IsExcluded(RouteEndpoint endpoint) => _exclusions.Any(isExcluded => isExcluded(endpoint));
+
+    private string GetLabel(RouteEndpoint endpoint) =>
+        _getCustomLabel(endpoint)?.ReplaceLineEndings(" ") ?? EndpointReader.GetLabel(endpoint);
 
     private async Task<AccessMatrixResult> BuildAsync(IReadOnlyList<AccessProfile> profiles)
     {
-        var endpoints = ReadEndpoints();
+        var endpoints = ReadAllEndpoints().Where(endpoint => !IsExcluded(endpoint));
         await using var scope = _services.CreateAsyncScope();
         var evaluator = await CreateEvaluatorAsync(scope.ServiceProvider, profiles);
         var policyProvider = scope.ServiceProvider.GetService<IAuthorizationPolicyProvider>();
@@ -251,11 +254,10 @@ public sealed class AccessMatrixBuilder
         foreach (var endpoint in endpoints)
         {
             var evaluation = await evaluator.EvaluateAsync(endpoint, profiles);
-            var label = _getCustomLabel(endpoint)?.ReplaceLineEndings(" ") ?? EndpointReader.GetLabel(endpoint);
             rows.AddRange(EndpointReader.GetMethods(endpoint).Select(method => ((Endpoint)endpoint, new AccessRow
             {
                 Method = method,
-                Label = label,
+                Label = GetLabel(endpoint),
                 Results = evaluation.Results,
                 UnknownReasons = evaluation.UnknownReasons,
                 Decision = DecisionReader.Read(endpoint, hasFallbackPolicy),
@@ -270,16 +272,13 @@ public sealed class AccessMatrixBuilder
         IServiceProvider services, IReadOnlyList<AccessProfile> profiles)
     {
         // A typo in the test would make the caller anonymous everywhere.
-        var schemes = new Schemes(services, services.GetService<IAuthenticationSchemeProvider>());
+        var schemes = new Schemes(services);
         foreach (var profile in profiles)
         {
-            foreach (var scheme in profile.Schemes)
+            if (await schemes.FindMissingAsync(profile.Schemes) is [var scheme, ..])
             {
-                if (!await schemes.ExistsAsync(scheme))
-                {
-                    throw new InvalidOperationException(
-                        $"The profile '{profile.Name}' uses the authentication scheme '{scheme}', which is not registered.");
-                }
+                throw new InvalidOperationException(
+                    $"The profile '{profile.Name}' uses the authentication scheme '{scheme}', which is not registered.");
             }
         }
 

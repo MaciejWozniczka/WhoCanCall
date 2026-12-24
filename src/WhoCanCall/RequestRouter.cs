@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.Routing.Template;
 namespace WhoCanCall;
 
 /// <summary>Finds the endpoint that answers a request, by the rules of ASP.NET Core routing.</summary>
-internal sealed class RequestRouter(IReadOnlyList<RouteEndpoint> endpoints, ParameterPolicyFactory? policyFactory)
+internal sealed class RequestRouter(
+    IReadOnlyList<RouteEndpoint> endpoints, Func<RouteEndpoint, bool> isExcluded, ParameterPolicyFactory? policyFactory)
 {
     /// <exception cref="InvalidOperationException">No endpoint matches, or the library cannot choose one.</exception>
     public RouteEndpoint Find(PlannedRequest request)
@@ -14,7 +15,9 @@ internal sealed class RequestRouter(IReadOnlyList<RouteEndpoint> endpoints, Para
         var matches = endpoints
             .Where(endpoint => AcceptsMethod(endpoint, request.Method) && IsMatch(endpoint, path))
             .GroupBy(endpoint => (endpoint.Order, endpoint.RoutePattern.InboundPrecedence, AcceptsAnyMethod(endpoint)))
-            .MinBy(group => group.Key)?.ToList() ?? [];
+            .MinBy(group => group.Key)?
+            // Only now: an excluded endpoint still answers its address, so no other one may take its place.
+            .Where(endpoint => !isExcluded(endpoint)).ToList() ?? [];
 
         return matches.Count switch
         {

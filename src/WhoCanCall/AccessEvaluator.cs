@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
@@ -25,7 +24,7 @@ internal sealed class AccessEvaluator
     public AccessEvaluator(IServiceProvider services, IReadOnlyCollection<Type> userRequirementTypes)
     {
         _policyReader = new PolicyReader(services.GetService<IAuthorizationPolicyProvider>());
-        _schemes = new Schemes(services, services.GetService<IAuthenticationSchemeProvider>());
+        _schemes = new Schemes(services);
         _customHandlers = new CustomHandlers(services.GetServices<IAuthorizationHandler>());
         _userRequirements = new UserRequirements(services, userRequirementTypes);
         _replacedServices = new[]
@@ -42,7 +41,7 @@ internal sealed class AccessEvaluator
     {
         if (endpoint.Metadata.GetMetadata<IDynamicEndpointMetadata>()?.IsDynamic == true)
         {
-            return AllUnknown(profiles, ["dynamic endpoint"]);
+            return SameForAll(profiles, ["dynamic endpoint"]);
         }
 
         // Filters run after the middleware: they can turn OK into a rejection, but not the other way round.
@@ -52,27 +51,28 @@ internal sealed class AccessEvaluator
 
         if (ShortCircuit.IsUsedBy(endpoint))
         {
-            // The authorization middleware never runs. An AuthorizeFilter does run, but whether anybody is signed in by then depends on the middleware order.
-            return ShortCircuit.IsRefusedFor(endpoint)
-                ? AllUnknown(profiles, ["[Authorize] with ShortCircuit"])
-                : AllAllowedUnless(profiles, authorizeFilters.Count > 0 && !filtersAllowAnonymous
+            // The authorization middleware never runs. An AuthorizeFilter does, but whether anybody is signed in
+            // by then depends on the order of the middleware.
+            return SameForAll(profiles, ShortCircuit.IsRefusedFor(endpoint)
+                ? ["[Authorize] with ShortCircuit"]
+                : authorizeFilters.Count > 0 && !filtersAllowAnonymous
                     ? [.. unknownFilters, nameof(AuthorizeFilter)]
                     : unknownFilters);
         }
 
         // Before [AllowAnonymous]: the policies are built first, and a broken one fails every request.
-        var (policy, error) = await _policyReader.ReadAsync(endpoint);
-        var (filterPolicy, filterError) = await _policyReader.ReadFiltersAsync(endpoint, authorizeFilters);
-        if ((error ?? filterError) is { } reason)
+        var (policy, filterPolicy, error) = await _policyReader.ReadAsync(endpoint, authorizeFilters);
+        if (error is not null)
         {
-            return AllUnknown(profiles, [reason]);
+            return SameForAll(profiles, [error]);
         }
 
         // Also before [AllowAnonymous]: the user is signed in first, and an unknown scheme throws.
-        var missingSchemes = await FindMissingSchemesAsync(policy, filterPolicy);
+        var missingSchemes = await _schemes.FindMissingAsync(
+            [.. policy?.AuthenticationSchemes ?? [], .. filterPolicy?.AuthenticationSchemes ?? []]);
         if (missingSchemes.Count > 0)
         {
-            return AllUnknown(profiles, missingSchemes);
+            return SameForAll(profiles, missingSchemes.Select(scheme => $"missing scheme {scheme}"));
         }
 
         var steps = new List<PolicyStep>();
@@ -198,20 +198,6 @@ internal sealed class AccessEvaluator
         return new PolicyStep(policy.AuthenticationSchemes, known, dependingOnUser, unknown, overriding);
     }
 
-    private async Task<IReadOnlyList<string>> FindMissingSchemesAsync(params AuthorizationPolicy?[] policies)
-    {
-        var missing = new List<string>();
-        foreach (var scheme in policies.SelectMany(policy => policy?.AuthenticationSchemes ?? []))
-        {
-            if (!await _schemes.ExistsAsync(scheme))
-            {
-                missing.Add($"missing scheme {scheme}");
-            }
-        }
-
-        return missing;
-    }
-
     /// <summary>A built-in requirement is unknown only because of its custom handlers, so those are named.</summary>
     private IEnumerable<string> DescribeUnknown(IAuthorizationRequirement requirement) =>
         KnownRequirements.Contains(requirement)
@@ -228,11 +214,12 @@ internal sealed class AccessEvaluator
             : service.GetType().Name;
     }
 
-    private static Evaluation AllUnknown(IReadOnlyList<AccessProfile> profiles, IReadOnlyList<string> reasons) =>
-        Create(profiles.Select(_ => Access.Unknown), reasons);
-
-    private static Evaluation AllAllowedUnless(IReadOnlyList<AccessProfile> profiles, IReadOnlyList<string> reasons) =>
-        Create(profiles.Select(_ => reasons.Count > 0 ? Access.Unknown : Access.Allowed), reasons);
+    /// <summary>The result does not depend on the profile: OK, or unknown when there is any reason.</summary>
+    private static Evaluation SameForAll(IReadOnlyList<AccessProfile> profiles, IEnumerable<string> reasons)
+    {
+        var result = reasons.Any() ? Access.Unknown : Access.Allowed;
+        return Create(profiles.Select(_ => result), reasons);
+    }
 
     private static Evaluation Create(IEnumerable<Access> results, IEnumerable<string> reasons)
     {

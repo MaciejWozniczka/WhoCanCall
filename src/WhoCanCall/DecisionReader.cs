@@ -21,9 +21,7 @@ internal static class DecisionReader
 
         // A short-circuited endpoint silently ignores policies, but MVC filters still run.
         var usesPolicies = !ShortCircuit.IsUsedBy(endpoint);
-        if (usesPolicies
-            && (metadata.GetMetadata<AuthorizationPolicy>() is not null
-                || metadata.GetMetadata<IAuthorizationRequirementData>() is not null))
+        if (usesPolicies && PolicyReader.HasPolicies(endpoint))
         {
             return AccessDecision.Explicit;
         }

@@ -116,6 +116,48 @@ public sealed class RequestTests
     }
 
     [Fact]
+    public async Task Excluded_endpoint_still_answers_its_address()
+    {
+        await using var app = await StartAsync(web =>
+        {
+            web.MapGet("/items/public", () => "").AllowAnonymous();
+            web.MapGet("/items/{name}", (string name) => "").AllowAnonymous();
+        });
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => AccessMatrix.For(app.Services)
+            .Anonymous().Exclude("/items/public")
+            .AssertMatchesRequestsAsync(app.GetTestClient(), requests => requests.Get("/items/public")));
+
+        Assert.Equal("No endpoint in the matrix answers GET /items/public.", error.Message);
+    }
+
+    [Fact]
+    public async Task Exclude_chooses_between_equal_endpoints()
+    {
+        await using var app = await StartAsync(web =>
+        {
+            web.MapGet("/a", () => "").RequireHost("localhost");
+            web.MapGet("/a", () => "").RequireHost("other.test");
+        });
+
+        await AccessMatrix.For(app.Services)
+            .Anonymous().Exclude(endpoint => EndpointReader.GetLabel(endpoint).Contains("other.test"))
+            .AssertMatchesRequestsAsync(app.GetTestClient(), requests => requests.Get("/a"));
+    }
+
+    [Fact]
+    public async Task Differences_use_the_labels_of_the_matrix()
+    {
+        await using var app = await StartAsync(web => web.MapGet("/", () => Results.StatusCode(500)));
+
+        var error = await Assert.ThrowsAsync<AccessMatrixException>(() => AccessMatrix.For(app.Services)
+            .Anonymous().Label(_ => "/ (v2)")
+            .AssertMatchesRequestsAsync(app.GetTestClient(), requests => requests.Get("/")));
+
+        Assert.Contains("GET / -> / (v2)\n", error.Message);
+    }
+
+    [Fact]
     public async Task Mistakes_in_the_test_are_explained()
     {
         await using var app = await StartAsync(web =>
